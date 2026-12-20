@@ -66,4 +66,5 @@ It copies any missing files there on startup. You can also copy the defaults fro
 - better code
 
 It lacks many other applets/widgets at this moment
+
 Feel free to request and contribute anything you want and miss.
