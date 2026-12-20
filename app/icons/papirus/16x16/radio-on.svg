@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <style id="current-color-scheme" type="text/css">.ColorScheme-Text { color:#dfdfdf; }</style>
+  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11z"/>
+  <circle class="ColorScheme-Text" fill="currentColor" cx="8" cy="8" r="3"/>
+</svg>

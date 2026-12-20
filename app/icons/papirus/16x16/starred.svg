@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+ <defs>
+  <style id="current-color-scheme" type="text/css">
+   .ColorScheme-Text { color:#dfdfdf; }
+  </style>
+ </defs>
+ <path style="fill:currentColor" class="ColorScheme-Text" d="M 8 1 L 9.9 5.8 L 15 6.2 L 11.1 9.5 L 12.3 14.5 L 8 11.8 L 3.7 14.5 L 4.9 9.5 L 1 6.2 L 6.1 5.8 Z"/>
+</svg>

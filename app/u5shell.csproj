@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>u5shell</RootNamespace>
+    <AssemblyName>u5shell</AssemblyName>
+    <!-- EmojiRender needs pointers for Direct2D -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="u5shell.Tests" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Simple" Version="12.2.2" />
+    <PackageReference Include="AngleSharp.Css" Version="1.6.0" />
+    <PackageReference Include="System.Drawing.Common" Version="11.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="theme.css">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="config.ini">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="locales\*.ini">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- Fall back to English if a locale file is missing -->
+    <EmbeddedResource Include="locales\en.ini" LogicalName="u5shell.locales.en.ini" />
+    <None Update="emoji.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="icons\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+  <!-- In Debug, ConfigFiles.cs reads defaults and icons from here -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <AssemblyMetadata Include="DefaultsFolder" Value="$(MSBuildProjectDirectory)" />
+  </ItemGroup>
+  <!-- u5shell.exe installs the helper from its own folder -->
+  <ItemGroup>
+    <Compile Include="..\helper\Shared.cs" Link="Shared.cs" />
+    <ProjectReference Include="..\helper\u5shell.Helper.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" OutputItemType="HelperFile" />
+  </ItemGroup>
+  <Target Name="CopyHelper" AfterTargets="Build">
+    <Copy SourceFiles="@(HelperFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- install.ps1 bundles the runtime so a .NET update can't break sign-in -->
+  <Target Name="PublishHelper" AfterTargets="Publish">
+    <Copy SourceFiles="@(HelperFile)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
