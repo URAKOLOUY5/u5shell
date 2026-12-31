@@ -14,6 +14,22 @@ public class TaskWindow
     public WindowInfo Info;
     public bool Attention;
     public long LastActive;
+
+    RECT animationButton;
+    long animationUntil;
+
+    internal void SetAnimationButton(RECT button)
+    {
+        // ShowWindowAsync can trigger repeated rectangle requests after the click returns.
+        animationButton = button;
+        animationUntil = Environment.TickCount64 + 1000;
+    }
+
+    internal bool TryAnimationButton(long now, out RECT button)
+    {
+        button = animationButton;
+        return now < animationUntil && button.right > button.left && button.bottom > button.top;
+    }
 }
 
 public class TaskHost
@@ -278,8 +294,7 @@ public class TaskHost
         if (code == HSHELL_GETMINRECT)
         {
             var info = (SHELLHOOKINFO)Marshal.PtrToStructure(lParam, typeof(SHELLHOOKINFO));
-            RECT button;
-            if (!ButtonRect(info.hwnd, out button)) return IntPtr.Zero;
+            if (!ButtonRect(info.hwnd, Environment.TickCount64, out var button)) return IntPtr.Zero;
             info.left = (short)button.left;
             info.top = (short)button.top;
             info.right = (short)button.right;
@@ -311,9 +326,10 @@ public class TaskHost
         return IntPtr.Zero;
     }
 
-    // Prefer the button on the window's monitor
-    bool ButtonRect(IntPtr h, out RECT rect)
+    internal bool ButtonRect(IntPtr h, long now, out RECT rect)
     {
+        var target = Find(h);
+        if (target != null && target.TryAnimationButton(now, out rect)) return true;
         var screen = WindowList.ScreenOf(h);
         foreach (var w in Widgets)
             if (w.ScreenName == screen && w.ButtonRect(h, out rect)) return true;
@@ -452,15 +468,17 @@ public class TaskHost
     }
 
     // Toggle a single window. For a group, cycle from the last used window.
-    public void Click(List<TaskWindow> group)
+    public void Click(List<TaskWindow> group, TasksWidget source)
     {
         var active = group.FindIndex(delegate(TaskWindow w) { return w.Info.Handle == Active; });
         if (active >= 0 && group.Count == 1)
         {
+            source.TargetButton(group[0]);
             Minimize(group[0]);
             return;
         }
         var target = active >= 0 ? group[(active + 1) % group.Count] : Latest(group);
+        source.TargetButton(target);
         Switcher.Activate(target.Info.Handle);
     }
 

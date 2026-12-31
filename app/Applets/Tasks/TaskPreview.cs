@@ -364,6 +364,7 @@ public class TaskPreview : Window
         if (!TaskHost.Instance.Windows.Contains(c.Window) || c.Window.Info.Handle == IntPtr.Zero) return;
         if (!Native.IsWindow(c.Window.Info.Handle)) return;
         if (TaskHost.Instance.Log != null) TaskHost.Instance.Log("file drag: preview activate " + c.Window.Info.Title);
+        c.Window.SetAnimationButton(button);
         Switcher.ActivateForDrag(c.Window.Info.Handle);
     }
 
@@ -420,6 +421,7 @@ public class TaskPreview : Window
         {
             if (e.InitialPressMouseButton == MouseButton.Middle) TaskHost.Instance.CloseWindow(w);
             if (e.InitialPressMouseButton != MouseButton.Left) return;
+            w.SetAnimationButton(button);
             Switcher.Activate(w.Info.Handle);
             if (Chosen != null) Chosen();
         };

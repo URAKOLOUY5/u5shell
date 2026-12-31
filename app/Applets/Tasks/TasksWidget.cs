@@ -194,6 +194,12 @@ public class TasksWidget : Widget
         return false;
     }
 
+    internal void TargetButton(TaskWindow window)
+    {
+        ButtonRect(window.Info.Handle, out var rect);
+        window.SetAnimationButton(rect);
+    }
+
     static bool TryButtonRect(Button b, out RECT rect)
     {
         rect = default;
@@ -606,7 +612,7 @@ public class TasksWidget : Widget
         {
             if (!wasOpen) ShowPreview(b);
         }
-        else TaskHost.Instance.Click(b.Windows);
+        else TaskHost.Instance.Click(b.Windows, this);
     }
 
     static void NewWindow(PinnedApp pin, List<TaskWindow> windows)
@@ -852,6 +858,7 @@ public class TasksWidget : Widget
         }
         var handle = b.Windows[0].Info.Handle;
         if (!Native.IsWindow(handle)) return;
+        TargetButton(b.Windows[0]);
         Switcher.ActivateForDrag(handle);
     }
 
@@ -1052,14 +1059,14 @@ public class TasksWidget : Widget
             var w = windows[0];
             var minimized = w.Info.Minimized;
             var maximized = !minimized && WindowList.IsMaximized(w.Info.Handle);
-            if (minimized || maximized) entries.Add(new MenuEntry(Locale.Get("tasks.restore"), delegate { tasks.Restore(w); }, "window-restore"));
-            if (!minimized) entries.Add(new MenuEntry(Locale.Get("tasks.minimize"), delegate { tasks.Minimize(w); }, "window-minimize"));
-            if (!maximized) entries.Add(new MenuEntry(Locale.Get("tasks.maximize"), delegate { tasks.Maximize(w); }, "window-maximize"));
+            if (minimized || maximized) entries.Add(new MenuEntry(Locale.Get("tasks.restore"), delegate { TargetButton(w); tasks.Restore(w); }, "window-restore"));
+            if (!minimized) entries.Add(new MenuEntry(Locale.Get("tasks.minimize"), delegate { TargetButton(w); tasks.Minimize(w); }, "window-minimize"));
+            if (!maximized) entries.Add(new MenuEntry(Locale.Get("tasks.maximize"), delegate { TargetButton(w); tasks.Maximize(w); }, "window-maximize"));
             entries.Add(new MenuEntry(Locale.Get("tasks.close"), delegate { tasks.CloseWindow(w); }, "window-close"));
         }
         else
         {
-            entries.Add(new MenuEntry(Locale.Get("tasks.minimize-all"), delegate { windows.ForEach(tasks.Minimize); }, "window-minimize"));
+            entries.Add(new MenuEntry(Locale.Get("tasks.minimize-all"), delegate { windows.ForEach(w => { TargetButton(w); tasks.Minimize(w); }); }, "window-minimize"));
             entries.Add(new MenuEntry(Locale.Get("tasks.close-all"), delegate { windows.ForEach(tasks.CloseWindow); }, "window-close"));
         }
         entries.Add(new MenuEntry(Locale.Get("tasks.end"), delegate { tasks.EndTask(windows); }, "process-stop"));
@@ -1083,12 +1090,12 @@ public class TasksWidget : Widget
         }, "pin");
     }
 
-    static List<MenuEntry> WindowEntries(List<TaskWindow> windows)
+    List<MenuEntry> WindowEntries(List<TaskWindow> windows)
     {
         var entries = new List<MenuEntry>();
         foreach (var w in windows)
         {
-            var entry = new MenuEntry(w.Info.Title, delegate { Switcher.Activate(w.Info.Handle); });
+            var entry = new MenuEntry(w.Info.Title, delegate { TargetButton(w); Switcher.Activate(w.Info.Handle); });
             entry.Icon = w.Info.Icon;
             entries.Add(entry);
         }

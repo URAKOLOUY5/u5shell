@@ -595,6 +595,23 @@ class Program
         }
     }
 
+    static void TestTaskAnimationButton()
+    {
+        var host = new TaskHost();
+        var task = new TaskWindow { Info = new WindowInfo { Handle = 1, Screen = "right" } };
+        host.Windows.Add(task);
+        var left = new RECT { left = -1600, top = 1000, right = -1550, bottom = 1040 };
+        var right = new RECT { left = 300, top = 1000, right = 350, bottom = 1040 };
+        var now = Environment.TickCount64;
+        task.SetAnimationButton(left);
+        Check(host.ButtonRect(1, now, out var rect) && rect.Equals(left), "clicked monitor overrides window monitor");
+        task.Info = new WindowInfo { Handle = 1, Minimized = true };
+        Check(host.ButtonRect(1, now + 250, out rect) && rect.Equals(left), "animation target survives window refresh");
+        task.SetAnimationButton(right);
+        Check(host.ButtonRect(1, Environment.TickCount64, out rect) && rect.Equals(right), "next click replaces animation target");
+        Check(!task.TryAnimationButton(Environment.TickCount64 + 2000, out _), "animation target expires");
+    }
+
     static void TestTaskStyles()
     {
         var host = TaskHost.Instance;
@@ -1428,6 +1445,7 @@ class Program
         TestStartupApps();
         TestShellEvents();
         TestNotificationWrites();
+        TestTaskAnimationButton();
         TestTaskStyles();
         TestTaskDrag(false);
         TestTaskDrag(true);
