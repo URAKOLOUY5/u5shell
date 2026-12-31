@@ -190,11 +190,23 @@ public partial class OverlayWindow : Window
         if (p.Y < 0) area.View.Offset = new Vector(area.View.Offset.X, offset + change);
     }
 
+    bool desktopHidden;
+
+    internal void SetDesktopHidden(bool hidden)
+    {
+        if (closed) return;
+        desktopHidden = hidden;
+        foreach (var c in clones) c.SetDesktopHidden(hidden);
+        if (hidden && IsVisible) Hide();
+        if (!hidden && !IsVisible && Stack.Children.Count > 0) Show();
+    }
+
     public void Push(NotificationItem n)
     {
         NotificationStore.Add(n);
         if (NotificationStore.DoNotDisturb) return;
         ToastSound.Play(n);
+        if (desktopHidden) return;
         AddCard(n);
         foreach (var c in clones) c.AddCard(n);
     }

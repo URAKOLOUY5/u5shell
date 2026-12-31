@@ -1,16 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using u5shell;
 
 static class TaskmanTest
 {
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern nint CreateDesktopW(string name, nint device, nint mode, uint flags, uint access, nint security);
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool SetThreadDesktop(nint desktop);
     [DllImport("user32.dll")]
     static extern bool CloseDesktop(nint desktop);
@@ -19,6 +21,14 @@ static class TaskmanTest
         nint parent, nint menu, nint module, nint data);
     [DllImport("user32.dll")]
     static extern bool DestroyWindow(nint hwnd);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindow(nint hwnd, int command);
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(nint hwnd);
+    [DllImport("user32.dll")]
+    static extern nint GetWindow(nint hwnd, int command);
     [DllImport("user32.dll")]
     static extern nint GetTaskmanWindow();
     [DllImport("user32.dll")]
@@ -89,6 +99,119 @@ static class TaskmanTest
             return SendMessageW(hwnd, shell, 5, 0) == 0;
         }
         finally { window.Close(); }
+    }
+
+    // The native test process uses its own desktop for its entire lifetime.
+    public static void IsolateDesktop(Action run)
+    {
+        var desktop = CreateDesktopW("u5shell-native-" + Guid.NewGuid(), 0, 0, 0, 0x1ff, 0);
+        if (desktop == 0) throw new System.ComponentModel.Win32Exception();
+        var thread = new Thread(() =>
+        {
+            if (!SetThreadDesktop(desktop)) throw new System.ComponentModel.Win32Exception();
+            run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        CloseDesktop(desktop);
+    }
+
+    // Let Win32 activation and compositor frames run even on a cold startup.
+    static void WaitFor(Func<bool> ready, string failure)
+    {
+        using var timeout = new CancellationTokenSource(2000);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += delegate { if (ready()) timeout.Cancel(); };
+        timer.Start();
+        try { Dispatcher.UIThread.MainLoop(timeout.Token); }
+        finally { timer.Stop(); }
+        if (!ready()) throw new Exception(failure);
+    }
+
+    public static void CheckDesktopReveal()
+    {
+        var screens = ScreenService.All;
+        var views = new List<Window>();
+        var first = CreateWindowExW(0, "Static", "Front", 0x00CF0000, 20, 20, 400, 270, 0, 0, 0, 0);
+        var second = CreateWindowExW(0, "Static", "Behind", 0x00CF0000, 10, 10, 400, 270, 0, 0, 0, 0);
+        var minimized = CreateWindowExW(0, "Static", "Minimized", 0x00CF0000, 30, 30, 200, 150, 0, 0, 0, 0);
+        try
+        {
+            ShowWindow(minimized, 7);
+            ShowWindow(second, 3);
+            ShowWindow(first, 1);
+            if (screens.Count == 0 || !Native.GetWindowRect(first, out var before)) throw new Exception("Test desktop not ready");
+            foreach (var screen in screens)
+                views.Add(ShowDesktop.Add(screen, new Border { Background = Brushes.Teal }, null));
+
+            void CheckApps()
+            {
+                if (!Native.GetWindowRect(first, out var after) || !before.Equals(after) || IsIconic(first) ||
+                    !IsZoomed(second) || !IsIconic(minimized) || GetWindow(first, 2) != second)
+                    throw new Exception("Desktop reveal changed app bounds, state or stacking");
+            }
+
+            ShowDesktop.Peek(true);
+            for (var i = 0; i < screens.Count; i++)
+            {
+                var screen = screens[i];
+                var h = Win32Window.Handle(views[i]);
+                if (!Native.IsWindowVisible(h) || !Native.GetWindowRect(h, out var r) || r.left != screen.Left ||
+                    r.top != screen.Top || r.right != screen.Right || r.bottom != screen.Bottom)
+                    throw new Exception("Reveal does not cover " + screen.DeviceName);
+            }
+            CheckApps();
+            ShowDesktop.Toggle();
+            ShowDesktop.Peek(false);
+            WaitFor(() => ShowDesktop.Shown && views.Exists(w => w.IsActive) &&
+                views.TrueForAll(w => w.IsVisible && ((Border)w.Content).Opacity >= 0.99), "Desktop reveal did not stay visible");
+            CheckApps();
+            ShowDesktop.Toggle();
+            ShowDesktop.Toggle();
+            ShowDesktop.Toggle();
+            WaitFor(() => !ShowDesktop.Shown && !views.Exists(w => w.IsVisible), "Reveal did not dismiss");
+            CheckApps();
+            ShowDesktop.Toggle();
+            var other = new Window { Width = 100, Height = 100 };
+            try
+            {
+                other.Show();
+                other.Activate();
+                WaitFor(() => !ShowDesktop.Shown && !views.Exists(w => w.IsVisible) && other.IsActive,
+                    "Switching apps did not leave the desktop view");
+            }
+            finally { other.Close(); }
+            Console.WriteLine($"PASS desktop reveal on {screens.Count} screens");
+
+            WindowTheme.Install(CssTheme.Read(".task-preview-picture { width: 160px; height: 100px; }"));
+            var preview = new TaskPreview(new TasksSettings(), "bottom", screens[0]);
+            var tasks = new List<TaskWindow> { new() { Info = new WindowInfo { Handle = first, Title = "Test" } } };
+            var button = new RECT { left = 20, right = 60, top = 500, bottom = 540 };
+            try
+            {
+                preview.Display(tasks, button);
+                var handle = Win32Window.Handle(preview);
+                preview.Dismiss();
+                if (Native.IsWindowVisible(handle)) throw new Exception("Preview stayed visible");
+                preview.Display(tasks, button);
+                if (Win32Window.Handle(preview) != handle || !Native.IsWindowVisible(handle))
+                    throw new Exception("Preview was not reused");
+                CheckApps();
+            }
+            finally
+            {
+                preview.Close();
+                WindowTheme.Install(null);
+            }
+        }
+        finally
+        {
+            ShowDesktop.Reset();
+            DestroyWindow(first);
+            DestroyWindow(second);
+            DestroyWindow(minimized);
+        }
     }
 
     public static bool Run()

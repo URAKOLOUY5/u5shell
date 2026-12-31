@@ -411,8 +411,8 @@ class Program
         Check(p.Enabled && p.Edge == "bottom", "default panel settings");
         Check(string.Join(",", p.Widgets.ToArray()) == "start,tasks,spacer,tray,clock,showdesktop", "default widget order");
         TasksSettings t = defaults.Tasks(0, primary);
-        Equal(400, t.PreviewDelay, "default preview delay");
-        Equal(100, t.PreviewSwitchDelay, "default preview switch delay");
+        Equal(200, t.PreviewDelay, "default preview delay");
+        Equal(70, t.PreviewSwitchDelay, "default preview switch delay");
         Equal(500, t.DragDelay, "default drag delay");
         ClockSettings c = defaults.Clock(0, primary);
         Equal(true, c.Bell, "default clock bell");
@@ -555,6 +555,7 @@ class Program
     static void TestShellEvents()
     {
         Check(TaskmanTest.Run(), "task manager recovers only from the managed Store host");
+        TestDesktopReveal();
         ScreenInfo before = new ScreenInfo { DeviceName = "A", Bounds = new PixelRect(0, 0, 1920, 1080), Scaling = 1 };
         ScreenInfo after = new ScreenInfo { DeviceName = "A", Bounds = before.Bounds, Scaling = 1 };
         after.WorkingArea = new PixelRect(0, 0, 1920, 1040);
@@ -573,6 +574,32 @@ class Program
         Equal(0, calls, "native events defer task updates");
         Dispatcher.UIThread.RunJobs();
         Equal(1, calls, "pending task updates are combined");
+    }
+
+    static void TestDesktopReveal()
+    {
+        var source = new Border { Background = Brushes.Black, Child = new Border { Background = Brushes.Teal } };
+        var left = new PixelRect(-1280, 0, 1280, 720);
+        var right = new PixelRect(0, 0, 1920, 1080);
+        var first = ShowDesktop.Add(FakeScreen("left", 0, false, left, left), source, null);
+        var second = ShowDesktop.Add(FakeScreen("right", 1, true, right, right), source, null);
+        try
+        {
+            ShowDesktop.Peek(true);
+            Check(first.IsVisible && second.IsVisible && !ShowDesktop.Shown, "peek covers both monitors without latching");
+            Check(first.Position.X == left.X && second.Position.X == right.X, "desktop views retain monitor coordinates");
+            Check(((Border)((Border)first.Content).Child).Background == ((Border)source.Child).Background, "desktop reuses the wallpaper brush");
+            ShowDesktop.Toggle();
+            ShowDesktop.Peek(false);
+            Check(ShowDesktop.Shown, "leaving the button after a click keeps desktop shown");
+            ShowDesktop.Toggle();
+            ShowDesktop.Toggle();
+            Check(ShowDesktop.Shown && first.IsVisible && second.IsVisible, "another toggle reverses the pending fade out");
+            ShowDesktop.Toggle();
+            Check(!ShowDesktop.Shown && !((Border)second.Content).IsHitTestVisible, "dismissed desktop releases pointer input immediately");
+        }
+        finally { ShowDesktop.Reset(); }
+        Check(!first.IsVisible && !second.IsVisible && !ShowDesktop.Shown, "display reload closes both surfaces");
     }
 
     static void TestNotificationWrites()
@@ -1410,6 +1437,24 @@ class Program
         Dispatcher.UIThread.RunJobs();
         Equal(1040d, bell.Bounds.Height, "reopening with an updated work area counts the panel only once");
         bell.Close();
+        overlay.SetDesktopHidden(true);
+        var silent = new NotificationItem(52, "Test", "Desktop", "Hidden", DateTime.Now) { Sound = "" };
+        overlay.Push(silent);
+        Check(!overlay.IsVisible && NotificationStore.Items.Contains(silent), "desktop view keeps incoming toasts in history only");
+        overlay.SetDesktopHidden(false);
+        Check(!overlay.IsVisible, "leaving desktop does not show an empty toast container");
+        NotificationStore.Remove(silent);
+        if (!NotificationStore.DoNotDisturb)
+        {
+            overlay.AnimationMs = 0;
+            overlay.Push(silent);
+            Check(overlay.IsVisible, "normal toast is visible before desktop peek");
+            overlay.SetDesktopHidden(true);
+            Check(!overlay.IsVisible, "desktop peek hides an existing toast");
+            overlay.SetDesktopHidden(false);
+            Check(overlay.IsVisible, "an unexpired toast returns after desktop peek");
+            NotificationStore.Remove(silent);
+        }
         overlay.Close();
         OverlayWindow.Instance = oldOverlay;
         WindowTheme.Install(null);
@@ -1421,8 +1466,12 @@ class Program
     {
         if (args.Length == 1 && args[0] == "--native-hooks")
         {
-            AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();
-            Check(TaskmanTest.CheckHookResult(), "click-through preserves the minimize rectangle reply");
+            TaskmanTest.IsolateDesktop(() =>
+            {
+                AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();
+                Check(TaskmanTest.CheckHookResult(), "click-through preserves the minimize rectangle reply");
+                TaskmanTest.CheckDesktopReveal();
+            });
             if (failed == 0) Console.WriteLine("PASS native Win32 hooks");
             Environment.Exit(failed == 0 ? 0 : 1);
         }

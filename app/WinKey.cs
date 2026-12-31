@@ -304,13 +304,12 @@ public static class WinKey
             if (found != null && found.Action == "pass") return false;
             if (found != null)
             {
+                var first = swallowed.Add(k.Vk);
+                // Only a new physical press should toggle the desktop.
+                if (!first && found.Action == "show_desktop") return true;
                 // Without another key Windows treats Win-up as a request for Start
-                if (swallowed.Add(k.Vk) && (mods & ModSuper) != 0) k.PressUnused();
-                if (found != null)
-                {
-                    var run = found;
-                    Dispatcher.UIThread.Post(delegate { Run(run); });
-                }
+                if (first && (mods & ModSuper) != 0) k.PressUnused();
+                Dispatcher.UIThread.Post(delegate { Run(found); });
                 return true;
             }
             return false;

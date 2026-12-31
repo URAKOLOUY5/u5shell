@@ -96,8 +96,6 @@ public class TaskPreview : Window
     void OnClosed(object sender, EventArgs e)
     {
         MediaHost.Instance.Changed -= OnMedia;
-        flying = false;
-        flyLoop = false;
         fileDragTimer.Stop();
         fileDragCard = null;
         FileDragOver = false;
@@ -134,64 +132,27 @@ public class TaskPreview : Window
             hwnd = Win32Window.Handle(this);
             MeasurePreview();
             rootBox.Measure(new Size(screen.Width / scale, screen.Height / scale));
-            rest = PopupMenu.Beside(button, edge, (int)Math.Ceiling(rootBox.DesiredSize.Width * scale),
+            var position = PopupMenu.Beside(button, edge, (int)Math.Ceiling(rootBox.DesiredSize.Width * scale),
                 (int)Math.Ceiling(rootBox.DesiredSize.Height * scale), screen);
-            flyStart = DateTime.MinValue;
-            flying = true;
-            Position = FlyPosition();
+            Position = new PixelPoint(position.left, position.top);
             Show();
         }
         Arrange();
     }
 
-    // Move the window itself. DWM thumbnails ignore Avalonia transforms
-    const double FlyPx = 10;
-    const double FlyMs = 110;
-    bool flying;
-    DateTime flyStart;
-    RECT rest;
-    bool flyLoop;
-
-    void FlyFrameStart()
+    // Keep the native window and styling, but don't keep live thumbnails while hidden.
+    internal void Dismiss()
     {
-        if (flyStart != DateTime.MinValue) return;
-        flyStart = DateTime.UtcNow;
-        if (flyLoop) return;
-        flyLoop = true;
-        RequestAnimationFrame(FlyFrame);
-    }
-
-    void FlyFrame(TimeSpan time)
-    {
-        flyLoop = false;
-        if (hwnd == IntPtr.Zero || !flying)
-        {
-            flying = false;
-            return;
-        }
-        var position = FlyPosition();
-        Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, position.X, position.Y, 0, 0, Native.SWP_NOACTIVATE | Native.SWP_NOSIZE);
-        if (flying)
-        {
-            flyLoop = true;
-            RequestAnimationFrame(FlyFrame);
-        }
-    }
-
-    PixelPoint FlyPosition()
-    {
-        if (!flying) return new PixelPoint(rest.left, rest.top);
-        var elapsed = flyStart == DateTime.MinValue ? 0 : (DateTime.UtcNow - flyStart).TotalMilliseconds;
-        var remaining = Math.Clamp(1 - elapsed / FlyMs, 0, 1);
-        if (remaining == 0) flying = false;
-        var offset = (int)Math.Round(remaining * remaining * remaining * FlyPx * scale);
-        var dx = edge == "left" ? -offset : edge == "right" ? offset : 0;
-        var dy = edge == "top" ? -offset : edge == "bottom" ? offset : 0;
-        return new PixelPoint(rest.left + dx, rest.top + dy);
+        fileDragTimer.Stop();
+        fileDragCard = null;
+        FileDragOver = false;
+        Hide();
+        ReleaseThumbs();
     }
 
     void OnMedia()
     {
+        if (!IsVisible) return;
         RefreshMedia();
         Arrange();
     }
@@ -243,10 +204,8 @@ public class TaskPreview : Window
         UpdateLayout();
         var w = (int)Math.Ceiling(ClientSize.Width * scale);
         var h = (int)Math.Ceiling(ClientSize.Height * scale);
-        rest = PopupMenu.Beside(button, edge, w, h, screen);
-        var position = FlyPosition();
-        Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, position.X, position.Y, w, h, Native.SWP_NOACTIVATE);
-        if (flying && flyStart == DateTime.MinValue) FlyFrameStart();
+        var position = PopupMenu.Beside(button, edge, w, h, screen);
+        Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, position.left, position.top, w, h, Native.SWP_NOACTIVATE);
 
         foreach (var c in cards)
         {
@@ -434,11 +393,9 @@ public class TaskPreview : Window
         var w = c.Window.Info;
         c.Title.Text = w.Title;
         c.Icon.Source = w.Icon;
-        c.Root.Classes.Clear();
-        c.Root.Classes.Add("task-preview-card");
-        if (w.Handle == TaskHost.Instance.Active) c.Root.Classes.Add("active");
-        if (w.Minimized) c.Root.Classes.Add("minimized");
-        if (c.Window.Attention) c.Root.Classes.Add("attention");
+        c.Root.Classes.Set("active", w.Handle == TaskHost.Instance.Active);
+        c.Root.Classes.Set("minimized", w.Minimized);
+        c.Root.Classes.Set("attention", c.Window.Attention);
     }
 
     void RefreshMedia()

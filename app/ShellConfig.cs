@@ -71,8 +71,8 @@ public class TasksSettings
     public bool NewAtStart = false;
     public bool CurrentScreen = false;
     public List<string> Hide = new List<string>();
-    public int PreviewDelay = 400;
-    public int PreviewSwitchDelay = 100;
+    public int PreviewDelay = 200;
+    public int PreviewSwitchDelay = 70;
     public int DragDelay = 500;
 }
 

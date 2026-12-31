@@ -65,6 +65,7 @@ public class TasksWidget : Widget
     // Hover ends on mouse-down
     Button hovered;
     TaskPreview preview;
+    bool PreviewOpen => preview?.IsVisible == true;
     // Owner of the current preview
     Button previewed;
     // Was the preview open on mouse-down?
@@ -141,6 +142,8 @@ public class TasksWidget : Widget
     public override void Dispose()
     {
         ClosePreview();
+        preview?.Close();
+        preview = null;
         if (fileDragTimer != null) fileDragTimer.Stop();
         if (rest != null) rest.Stop();
         TaskHost.Instance.Widgets.Remove(this);
@@ -305,7 +308,7 @@ public class TasksWidget : Widget
         foreach (var b in buttons)
             Refresh(b);
 
-        if (preview == null) return;
+        if (!PreviewOpen) return;
         // Recheck the button position
         row.UpdateLayout();
         ShowPreview(previewed, fileDragButton == previewed && fileDragButton != null);
@@ -754,7 +757,7 @@ public class TasksWidget : Widget
         if (on) hovered = b;
         else if (hovered == b) hovered = null;
         //  Wait briefly so passing over a button won't switch previews
-        if (on && preview != null) Rest(settings.PreviewSwitchDelay);
+        if (on && PreviewOpen) Rest(settings.PreviewSwitchDelay);
         else Rest(on ? settings.PreviewDelay : LeaveDelay);
     }
 
@@ -815,7 +818,7 @@ public class TasksWidget : Widget
             b.Root.SetPseudo(":pointerover", false);
             if (TaskHost.Instance.Log != null) TaskHost.Instance.Log("file drag: leave " + b.Key);
         }
-        if (preview != null && !preview.FileDragOver) Rest(LeaveDelay);
+        if (PreviewOpen && !preview.FileDragOver) Rest(LeaveDelay);
     }
 
     void FileDragDrop(DragEventArgs e)
@@ -824,7 +827,7 @@ public class TasksWidget : Widget
         e.Handled = true;
         if (TaskHost.Instance.Log != null) TaskHost.Instance.Log("file drag: drop");
         CancelFileDrag();
-        if (preview != null) Rest(LeaveDelay);
+        if (PreviewOpen) Rest(LeaveDelay);
     }
 
     void CancelFileDrag()
@@ -872,11 +875,11 @@ public class TasksWidget : Widget
     void OnRest()
     {
         rest.Stop();
-        if (preview != null && preview.FileDragOver) return;
+        if (PreviewOpen && preview.FileDragOver) return;
         // The pointer returned to the current preview's owner
-        if (hovered != null && hovered == previewed && preview != null) return;
+        if (hovered != null && hovered == previewed && PreviewOpen) return;
         if (hovered != null) ShowPreview(hovered);
-        else if (preview != null && !preview.IsPointerOver && !preview.FileDragOver) ClosePreview();
+        else if (PreviewOpen && !preview.IsPointerOver && !preview.FileDragOver) ClosePreview();
     }
 
     bool HasPreview(Button b)
@@ -917,10 +920,7 @@ public class TasksWidget : Widget
         rest.Stop();
         hovered = null;
         previewed = null;
-        if (preview == null) return;
-        var closing = preview;
-        preview = null;
-        closing.Close();
+        if (PreviewOpen) preview.Dismiss();
     }
 
     void Restyle(Button b)

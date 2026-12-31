@@ -211,6 +211,7 @@ public class ShellManager
         DeviceHost.Start();
         TrayHost.Instance.Takeover = config.TrayTakeover();
 
+        ShowDesktop.Reset();
         for (var i = 0; i < screens.Count; i++)
             Show(screens[i], i, config);
 
@@ -249,6 +250,8 @@ public class ShellManager
             s.Panel = new PanelWindow(s.Screen, index, panel, config);
             s.Panel.Show();
         }
+        var wallpaper = s.Desktop?.Content as Border ?? DesktopWindow.BuildRoot(s.Screen, index, desktop);
+        ShowDesktop.Add(s.Screen, wallpaper, s.Panel);
     }
 
     void Load()
@@ -277,6 +280,7 @@ public class ShellManager
 
     void CloseWindows()
     {
+        ShowDesktop.Reset();
         foreach (var s in screens)
         {
             if (s.Desktop != null) s.Desktop.Close();

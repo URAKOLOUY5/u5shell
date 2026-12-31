@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 
 namespace u5shell;
 
@@ -86,6 +87,14 @@ public class SpacerWidget : Widget
 public class ShowDesktopWidget : Widget
 {
     Action changed;
+    IDisposable hover;
+
+    void CancelPeek()
+    {
+        hover?.Dispose();
+        hover = null;
+        ShowDesktop.Peek(false);
+    }
 
     public override Control Build()
     {
@@ -93,22 +102,35 @@ public class ShowDesktopWidget : Widget
         button.Classes.Add("widget");
         button.Classes.Add("showdesktop");
         ToolTip.SetTip(button, Locale.Get("tasks.show-desktop"));
+        button.PointerEntered += delegate
+        {
+            hover?.Dispose();
+            hover = DispatcherTimer.RunOnce(delegate
+            {
+                if (button.IsPointerOver) ShowDesktop.Peek(true);
+            }, TimeSpan.FromMilliseconds(120));
+        };
+        button.PointerExited += delegate { CancelPeek(); };
         button.PointerReleased += delegate(object sender, PointerReleasedEventArgs e)
         {
-            if (e.InitialPressMouseButton == MouseButton.Left) ShowDesktop.Toggle();
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            hover?.Dispose();
+            hover = null;
+            ShowDesktop.Toggle();
         };
         changed = delegate
         {
             button.Classes.Set("shown", ShowDesktop.Shown);
         };
-        TaskHost.Instance.Changed += changed;
+        ShowDesktop.Changed += changed;
         changed();
         return button;
     }
 
     public override void Dispose()
     {
-        if (changed != null) TaskHost.Instance.Changed -= changed;
+        CancelPeek();
+        if (changed != null) ShowDesktop.Changed -= changed;
     }
 }
 

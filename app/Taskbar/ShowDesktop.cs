@@ -1,18 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace u5shell;
 
 static class ShowDesktop
 {
-    [DllImport("user32.dll")]
-    static extern bool ShowWindowAsync(IntPtr h, int cmd);
-
-    [DllImport("user32.dll")]
-    static extern bool IsWindow(IntPtr h);
-
     [DllImport("user32.dll")]
     static extern IntPtr GetForegroundWindow();
 
@@ -22,94 +22,181 @@ static class ShowDesktop
     [DllImport("user32.dll")]
     static extern bool IsIconic(IntPtr h);
 
-    [DllImport("user32.dll")]
-    static extern int GetWindowLong(IntPtr h, int index);
+    // Keep the real desktop at the bottom. Only the shell's wallpaper copies fade.
+    const int FadeMs = 90;
+    static readonly List<Surface> surfaces = new();
+    static IDisposable pendingHide;
+    static bool peeking;
+    static IntPtr previous;
+    public static bool Shown { get; private set; }
+    public static event Action Changed;
 
-    [DllImport("user32.dll")]
-    static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
-
-    const int SW_MINIMIZE = 6;
-    const int SW_RESTORE = 9;
-
-    // Windows minimized by the last Win+D, top first, plus the old focus
-    static List<IntPtr> hidden = new List<IntPtr>();
-    static IntPtr focused;
-    // Wait for restore to finish
-    static DispatcherTimer waiting;
-
-    // We still have windows to restore on the next Win+D
-    public static bool Shown
+    sealed class Surface : Window
     {
-        get { return hidden.Count > 0 && !TaskHost.Instance.Windows.Exists(delegate(TaskWindow w) { return !w.Info.Minimized; }); }
+        internal readonly ScreenInfo Screen;
+        internal readonly PanelWindow Panel;
+        internal readonly Border Wallpaper;
+        readonly Win32Properties.CustomWindowStylesCallback styles;
+
+        internal Surface(ScreenInfo screen, Border source, PanelWindow panel)
+        {
+            Screen = screen;
+            Panel = panel;
+            WindowDecorations = WindowDecorations.None;
+            CanResize = false;
+            ShowActivated = false;
+            Topmost = true;
+            Background = Brushes.Transparent;
+            TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = screen.Bounds.Position;
+            Width = screen.Width / screen.Scaling;
+            Height = screen.Height / screen.Scaling;
+            const uint WS_EX_APPWINDOW = 0x40000;
+            styles = (style, ex) => (style, (ex & ~WS_EX_APPWINDOW) | Native.WS_EX_TOOLWINDOW);
+            Win32Properties.AddWindowStylesCallback(this, styles);
+
+            // Share the decoded bitmap with DesktopWindow, including the configured fit.
+            Wallpaper = new Border
+            {
+                Background = source.Background ?? Brushes.Black,
+                Child = new Border { Background = (source.Child as Border)?.Background },
+                Opacity = 0,
+                Transitions = new Transitions
+                {
+                    new DoubleTransition
+                    {
+                        Property = Visual.OpacityProperty,
+                        Duration = TimeSpan.FromMilliseconds(FadeMs),
+                        Easing = new CubicEaseOut()
+                    }
+                }
+            };
+            Content = Wallpaper;
+            Activated += delegate { Panel?.RevealForStart(); };
+            Deactivated += delegate { Dispatcher.UIThread.Post(CheckFocus); };
+            KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key != Key.Escape) return;
+                e.Handled = true;
+                Dismiss(true);
+            };
+            Closing += delegate(object sender, WindowClosingEventArgs e)
+            {
+                if (e.CloseReason != WindowCloseReason.WindowClosing || !surfaces.Contains(this)) return;
+                e.Cancel = true;
+                Dismiss(true);
+            };
+            Closed += delegate { Win32Properties.RemoveWindowStylesCallback(this, styles); };
+        }
+
+        internal void Reveal()
+        {
+            if (!IsVisible) Show();
+            // The first show can start with the primary monitor's scale.
+            var hwnd = Win32Window.Handle(this);
+            if (hwnd != IntPtr.Zero)
+                Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, Screen.Left, Screen.Top, Screen.Width, Screen.Height, Native.SWP_NOACTIVATE);
+            Wallpaper.Opacity = 1;
+            Panel?.RevealForStart();
+        }
+    }
+
+    internal static Window Add(ScreenInfo screen, Border source, PanelWindow panel)
+    {
+        var view = new Surface(screen, source, panel);
+        surfaces.Add(view);
+        return view;
+    }
+
+    internal static void Reset()
+    {
+        if (Shown || peeking) Dismiss(true);
+        pendingHide?.Dispose();
+        pendingHide = null;
+        previous = IntPtr.Zero;
+        var old = surfaces.ToArray();
+        surfaces.Clear();
+        foreach (var view in old) view.Close();
+    }
+
+    public static void Peek(bool enable)
+    {
+        if (Shown || peeking == enable || surfaces.Count == 0) return;
+        if (!enable)
+        {
+            Dismiss(false);
+            return;
+        }
+        peeking = true;
+        Reveal();
     }
 
     public static void Toggle()
     {
-        if (waiting != null) waiting.Stop();
-        var front = GetForegroundWindow();
-        var open = new List<IntPtr>();
-        foreach (var w in WindowList.Enumerate())
-            if (!w.Minimized) open.Add(w.Handle);
-
-        if (open.Count > 0)
+        if (Shown)
         {
-            hidden = open;
-            focused = front;
-            // Minimize bottom up to avoid bringing other windows forward
-            for (var i = open.Count - 1; i >= 0; i--)
-                if (!ElevatedHelper.Minimize(open[i])) ShowWindowAsync(open[i], SW_MINIMIZE);
-            // Minimizing sends each window to the bottom. Fix the reversed Alt+Tab order.
-            AfterSettled(open, delegate(IntPtr h) { return !IsIconic(h); }, delegate { Stack(open, false); });
+            Dismiss(true);
             return;
         }
-
-        //Put the focused window first and keep the rest in order
-        var back = hidden;
-        hidden = new List<IntPtr>();
-        back.RemoveAll(delegate(IntPtr h) { return !IsWindow(h); });
-        if (back.Remove(focused)) back.Insert(0, focused);
-        if (back.Count == 0) return;
-        for (var i = back.Count - 1; i >= 0; i--)
-            if (!ElevatedHelper.Restore(back[i])) ShowWindowAsync(back[i], SW_RESTORE);
-
-        //  A slow app can restore on top. Recheck the order after all windows return.
-        AfterSettled(back, IsIconic, delegate { Stack(back, true); });
+        if (surfaces.Count == 0) return;
+        var primary = surfaces.Find(view => view.Screen.Primary) ?? surfaces[0];
+        var active = primary.TryGetPlatformHandle()?.HandleDescriptor == "HWND" ? GetForegroundWindow() : IntPtr.Zero;
+        if (active != IntPtr.Zero && !surfaces.Exists(view => Win32Window.Handle(view) == active)) previous = active;
+        Shown = true;
+        if (!peeking) Reveal();
+        peeking = false;
+        foreach (var view in surfaces) view.Wallpaper.IsHitTestVisible = true;
+        primary.Activate();
+        var hwnd = Win32Window.Handle(primary);
+        if (hwnd != IntPtr.Zero && active != IntPtr.Zero && GetForegroundWindow() == active)
+            ElevatedHelper.EnsureFocus(hwnd);
+        Dispatcher.UIThread.Post(CheckFocus, DispatcherPriority.Background);
+        Changed?.Invoke();
     }
 
-    // Run done after a second at most, then once more after a short delay
-    static void AfterSettled(List<IntPtr> windows, Predicate<IntPtr> pending, Action done)
+    // Never leave an opaque, topmost surface over an app that received keyboard focus.
+    static void CheckFocus()
     {
-        var ticks = 0;
-        var settled = 0;
-        waiting = new DispatcherTimer();
-        waiting.Interval = TimeSpan.FromMilliseconds(50);
-        waiting.Tick += delegate
-        {
-            if (++ticks < 20 && windows.Exists(delegate(IntPtr h) { return IsWindow(h) && pending(h); })) return;
-            if (++settled < 4) return;
-            waiting.Stop();
-            windows.RemoveAll(delegate(IntPtr h) { return !IsWindow(h); });
-            if (windows.Count > 0) done();
-        };
-        waiting.Start();
+        if (Shown && !surfaces.Exists(view => view.IsActive)) Dismiss(false);
     }
 
-    // Stack each window just below the previous one. Only raise the first if focus was requested.
-    static void Stack(List<IntPtr> windows, bool focus)
+    static void Reveal()
     {
-        if (focus)
+        pendingHide?.Dispose();
+        pendingHide = null;
+        OverlayWindow.Instance?.SetDesktopHidden(true);
+        foreach (var view in surfaces)
         {
-            SetForegroundWindow(windows[0]);
-            ElevatedHelper.EnsureFocus(windows[0]);
+            view.Wallpaper.IsHitTestVisible = Shown;
+            view.Reveal();
         }
-        var above = IntPtr.Zero;
-        foreach (var h in windows)
+    }
+
+    static void Dismiss(bool returnFocus)
+    {
+        if (!Shown && !peeking) return;
+        var wasShown = Shown;
+        Shown = peeking = false;
+        if (returnFocus && wasShown && previous != IntPtr.Zero && Native.IsWindowVisible(previous) &&
+            !IsIconic(previous) && surfaces.Exists(view => view.IsActive))
+            SetForegroundWindow(previous);
+        foreach (var view in surfaces)
         {
-            // Placing a window after a topmost one can make it topmost too
-            if ((GetWindowLong(h, -20) & 0x8) != 0) continue;
-            // Only change Z order. Don't wait for hung apps
-            if (above != IntPtr.Zero) SetWindowPos(h, above, 0, 0, 0, 0, 0x4013);
-            above = h;
+            view.Wallpaper.IsHitTestVisible = false;
+            view.Wallpaper.Opacity = 0;
         }
+        pendingHide = DispatcherTimer.RunOnce(delegate
+        {
+            pendingHide = null;
+            previous = IntPtr.Zero;
+            foreach (var view in surfaces)
+            {
+                view.Hide();
+                view.Panel?.StartClosed();
+            }
+        }, TimeSpan.FromMilliseconds(FadeMs + 16));
+        OverlayWindow.Instance?.SetDesktopHidden(false);
+        if (wasShown) Changed?.Invoke();
     }
 }

@@ -470,7 +470,7 @@ public class TaskHost
     // Toggle a single window. For a group, cycle from the last used window.
     public void Click(List<TaskWindow> group, TasksWidget source)
     {
-        var active = group.FindIndex(delegate(TaskWindow w) { return w.Info.Handle == Active; });
+        var active = ShowDesktop.Shown ? -1 : group.FindIndex(delegate(TaskWindow w) { return w.Info.Handle == Active; });
         if (active >= 0 && group.Count == 1)
         {
             source.TargetButton(group[0]);
