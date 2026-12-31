@@ -22,6 +22,8 @@ Open a regular PowerShell window (no admin) in the repo folder and run:
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
+The installer sets `Startup.exe` as your sign-in shell. If u5shell crashes or its taskbar fails to respond within 60 seconds of launch, Startup switches your sign-in shell back to Explorer and starts it before showing the error. **Report on GitHub** opens an issue draft with the failure type and version information
+
 To switch back to Explorer, uninstall the shell via PowerShell. If the desktop is blank, press `Ctrl+Shift+Esc`, click **Run new task** and open `powershell` first
 
 ```powershell

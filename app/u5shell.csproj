@@ -42,6 +42,8 @@
   </ItemGroup>
   <!-- u5shell.exe installs the helper from its own folder -->
   <ItemGroup>
+    <Compile Include="..\startup\CrashReport.cs" Link="CrashReport.cs" />
+    <ProjectReference Include="..\startup\Startup.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" OutputItemType="HelperFile" />
     <Compile Include="..\helper\Shared.cs" Link="Shared.cs" />
     <ProjectReference Include="..\helper\u5shell.Helper.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" OutputItemType="HelperFile" />
   </ItemGroup>

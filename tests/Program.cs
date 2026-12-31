@@ -1476,6 +1476,11 @@ class Program
             Environment.Exit(failed == 0 ? 0 : 1);
         }
         AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+        var draft = new Uri(CrashReport.IssueUrl(true, "1+abc&extra=test", "26100"));
+        Equal("https://github.com/URAKOLOUY5/u5shell/issues/new", draft.GetLeftPart(UriPartial.Path), "project issue tracker");
+        Check(draft.Query.Contains("failed%20to%20start") && draft.Query.Contains("1%2Babc%26extra%3Dtest")
+            && draft.Query.Contains("26100") && draft.Query.Split('&').Length == 2, "encoded startup report");
+        Check(CrashReport.IssueUrl(false, "1", "26100").Contains("u5shell%20crashed"), "runtime crash title");
         TestLocale();
         TestAudioMenu();
         TestCalendar();

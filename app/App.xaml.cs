@@ -43,9 +43,8 @@ public partial class App : Application
         desktop.Exit += OnExit;
         var args = desktop.Args ?? new string[0];
         LogonSession.Read(args);
-        bool created;
-        single = new Mutex(true, "u5shell.SingleInstance", out created);
-        if (!created && !(LogonSession.Restarted && WaitForCrashed()))
+        single = new Mutex(true, "u5shell.SingleInstance", out var created);
+        if (!created)
         {
             Environment.Exit(0);
             return;
@@ -70,7 +69,7 @@ public partial class App : Application
             prepared = " " + ex.Message;
         }
         LogonSession.Log = Log;
-        Log("started" + (LogonSession.Active ? " as the shell of the session" : "") + (LogonSession.Restarted ? " after a crash" : ""));
+        Log("started" + (LogonSession.Active ? " as the shell of the session" : ""));
         if (prepared.Length > 0) Log("config:" + prepared);
         overlay = new OverlayWindow();
         Activation.Log = Log;
@@ -93,18 +92,7 @@ public partial class App : Application
         Task.Run(delegate { return svc.RunAsync(cts.Token); });
         Task.Run(delegate { return pipe.RunAsync(cts.Token); });
         base.OnFrameworkInitializationCompleted();
-    }
-
-    bool WaitForCrashed()
-    {
-        try
-        {
-            return single.WaitOne(15000);
-        }
-        catch (AbandonedMutexException)
-        {
-            return true;
-        }
+        Dispatcher.UIThread.Post(Program.Ready, DispatcherPriority.Background);
     }
 
     void Log(string s)

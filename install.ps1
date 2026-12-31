@@ -24,7 +24,7 @@ $dist = Join-Path $repo 'dist\u5shell'
 if ($Dir -eq $dist -or $Dir.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose an installation directory outside the source repository.'
 }
-$exe = Join-Path $Dir 'u5shell.exe'
+$exe = Join-Path $Dir 'Startup.exe'
 $winlogon = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 
 # Running as admin could change the wrong account's shell and start it elevated
@@ -40,6 +40,7 @@ if (-not $NoBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 }
 if (-not (Test-Path (Join-Path $dist 'u5shell.exe'))) { throw "nothing to install in $dist" }
+if (-not (Test-Path (Join-Path $dist 'Startup.exe'))) { throw "Missing Startup.exe in $dist" }
 Copy-Item (Join-Path $repo 'uninstall.ps1') $dist -Force
 
 # Use taskkill /f so Windows doesn't treat the exit as a crash
@@ -64,23 +65,23 @@ for ($i = 0; $i -lt 5 -and -not $copied; $i++) {
 }
 if (-not $copied) { throw "could not copy to $Dir (robocopy code $LASTEXITCODE)" }
 
-Set-ItemProperty -Path $winlogon -Name Shell -Value ('"' + $exe + '" --session') -Type String
+if (-not (Test-Path $winlogon)) { New-Item -Path $winlogon | Out-Null }
+Set-ItemProperty -Path $winlogon -Name Shell -Value ('"' + $exe + '"') -Type String
 Write-Host "Shell for $env:USERNAME set to u5shell."
 
 if (-not $NoStart) {
     # Windows may have restarted the old build during the copy
     Stop-Shell
-    # Give Windows a chance to start the new build
-    Start-Sleep -Seconds 4
-    $running = Get-Process u5shell -ErrorAction SilentlyContinue
-    if ($running) {
-        Write-Host "u5shell started again by Windows (pid $($running[0].Id))."
-    } else {
-        # Detach from this console
-        $line = '"' + $exe + '" --session'
+    # Detach the recovery launcher from this console.
+    try {
+        $line = '"' + $exe + '"'
         $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; CurrentDirectory = $Dir }
-        if ($r.ReturnValue -ne 0) { throw "u5shell did not start (code $($r.ReturnValue))" }
-        Write-Host "u5shell started (pid $($r.ProcessId)); it sends explorer away itself."
+        if ($r.ReturnValue -ne 0) { throw "Startup.exe did not start (code $($r.ReturnValue))" }
+        Write-Host "u5shell launcher started (pid $($r.ProcessId))."
+    } catch {
+        Set-ItemProperty -Path $winlogon -Name Shell -Value 'explorer.exe'
+        Start-Process (Join-Path $env:WINDIR 'explorer.exe') -WindowStyle Hidden
+        throw
     }
 }
 
